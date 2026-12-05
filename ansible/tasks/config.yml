@@ -1,0 +1,44 @@
+# Optional import of bots and secrets from an old setup: robutton_import per host in the inventory
+# (format: inventory/example.yml). Never overwrites existing bots or secrets.
+
+- name: Import bots and secrets (only what does not exist on the pi yet)
+  become_user: "{{ service_user }}"
+  ansible.builtin.command:
+    argv: ["{{ app_venv_dir }}/bin/robutton-import", "-"]
+    stdin: "{{ robutton_import | to_json }}"
+    chdir: "{{ data_dir }}"
+  environment: "{{ app_env }}"
+  when: robutton_import is defined
+  no_log: true  # the input contains passwords (this would also hide errors: reported below)
+  register: robutton_import_result
+  failed_when: false
+  changed_when: "robutton_import_result.rc == 0 and ': nothing' not in robutton_import_result.stdout"
+  notify: Restart robutton
+
+- name: Show the import result
+  ansible.builtin.debug:
+    var: robutton_import_result.stdout_lines
+  when: robutton_import is defined and robutton_import_result.rc == 0
+
+- name: Fail if the import was rejected (the messages contain no passwords)
+  ansible.builtin.fail:
+    msg: "{{ robutton_import_result.stderr }}"
+  when: robutton_import is defined and robutton_import_result.rc != 0
+
+- name: Set the login password (used to obtain a bearer token via the rest api)
+  become_user: "{{ service_user }}"
+  ansible.builtin.command:
+    argv: ["{{ app_venv_dir }}/bin/robutton-login-password", --from-env]
+    chdir: "{{ data_dir }}"
+  environment: "{{ app_env | combine({'ROBUTTON_LOGIN_PASSWORD': robutton_api_password}) }}"
+  no_log: true
+  when: robutton_api_password | length > 0
+  notify: Restart robutton
+
+- name: Check that a login password is set (prompt or import file)
+  become_user: "{{ service_user }}"
+  ansible.builtin.command:
+    argv: ["{{ app_venv_dir }}/bin/robutton-login-password", --check]
+    chdir: "{{ data_dir }}"
+  environment: "{{ app_env }}"
+  changed_when: false

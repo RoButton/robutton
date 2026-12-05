@@ -1,0 +1,19 @@
+- name: Check if the source directory is a git checkout (not one previously deployed from a local archive)
+  ansible.builtin.stat:
+    path: "{{ app_src_dir }}/.git"
+  register: src_git
+
+- name: Remove non-git source directory
+  ansible.builtin.file:
+    path: "{{ app_src_dir }}"
+    state: absent
+  when: not src_git.stat.exists
+
+- name: Checkout {{ git_repo.repo }} @ {{ git_repo.version }}
+  ansible.builtin.git:
+    repo: "{{ git_repo.repo }}"
+    dest: "{{ app_src_dir }}"
+    version: "{{ git_repo.version }}"
+    depth: 1
+    force: true  # discard local modifications on the pi
+  notify: Restart robutton

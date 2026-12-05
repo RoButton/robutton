@@ -1,0 +1,56 @@
+- name: Create ssl key + self-signed certificate
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -nodes
+      - -days
+      - "3650"
+      - -newkey
+      - ec
+      - -pkeyopt
+      - ec_paramgen_curve:P-384
+      - -sha384
+      - -keyout
+      - "{{ nginx.ssl_certificate_key }}"
+      - -out
+      - "{{ nginx.ssl_certificate }}"
+      - -subj
+      - "/CN={{ ssl_config.common_name }}"
+      - -addext
+      - "subjectAltName={{ (ssl_config.dns_names | map('regex_replace', '^', 'DNS:') | list
+                            + ssl_config.ip_addresses | map('regex_replace', '^', 'IP:') | list) | join(',') }}"
+    creates: "{{ nginx.ssl_certificate }}"
+  notify: Reload nginx
+
+- name: Restrict ssl key permissions
+  ansible.builtin.file:
+    path: "{{ nginx.ssl_certificate_key }}"
+    mode: "0600"
+    owner: root
+
+- name: Create nginx site config
+  ansible.builtin.template:
+    src: nginx_switchbot.j2
+    dest: /etc/nginx/sites-available/{{ nginx.site }}
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Remove nginx default config
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload nginx
+
+- name: Enable site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/{{ nginx.site }}
+    dest: /etc/nginx/sites-enabled/{{ nginx.site }}
+    state: link
+  notify: Reload nginx
+
+- name: Validate nginx config
+  ansible.builtin.command:
+    cmd: nginx -t
+  changed_when: false

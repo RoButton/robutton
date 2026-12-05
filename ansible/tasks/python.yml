@@ -1,0 +1,33 @@
+- name: Create uv directory
+  ansible.builtin.file:
+    path: "{{ uv_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Download uv {{ uv_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/astral-sh/uv/releases/download/{{ uv_version }}/uv-{{ uv_targets[ansible_architecture] }}.tar.gz"
+    dest: "{{ uv_dir }}/uv-{{ uv_version }}.tar.gz"
+    checksum: "sha256:{{ uv_checksums[ansible_architecture] }}"
+    mode: "0644"
+  register: uv_download
+
+- name: Unpack uv
+  ansible.builtin.unarchive:
+    src: "{{ uv_download.dest }}"
+    dest: "{{ uv_dir }}"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+  when: uv_download.changed
+
+- name: Install python packages
+  ansible.builtin.command:
+    cmd: "{{ uv }} sync --locked --no-dev --compile-bytecode"
+    chdir: "{{ app_src_dir }}"
+  environment:
+    UV_PROJECT_ENVIRONMENT: "{{ app_venv_dir }}"
+    # a downloaded python (only if the system one is too old) must be readable by the service user
+    UV_PYTHON_INSTALL_DIR: "{{ app_python_dir }}"
+  register: uv_sync
+  changed_when: "'Installed' in uv_sync.stderr or 'Uninstalled' in uv_sync.stderr"
+  notify: Restart robutton

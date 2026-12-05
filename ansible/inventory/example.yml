@@ -1,0 +1,45 @@
+# Example inventory. Copy it to e.g. inventory/home.yml and adjust: real inventories are gitignored
+# (they contain host names, ips and possibly secrets to import). Defaults: group_vars/all.yml
+#
+#   ansible-playbook -i inventory/home.yml install.yml -K                              # all pis
+#   ansible-playbook -i inventory/home.yml install.yml -K --limit raspberrypi.local    # one pi
+
+robutton:
+  vars:
+    ansible_user: pi
+    ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+    # check the ssh host key under the inventory name, also when connecting via ansible_host (ip)
+    ansible_ssh_extra_args: "-o HostKeyAlias={{ inventory_hostname }}"
+
+  hosts:
+
+    raspberrypi.local:
+      # Optional: connect via ip if the mDNS name (*.local) does not resolve reliably.
+      # ansible_host: 192.168.1.50
+
+      # Additional public names, if the pi is reachable from outside (port forwarding):
+      # public_server_names: [robutton.example.org]
+      # nginx_https_redirect: https://robutton.example.org:8443
+
+      # Import bots and secrets from an old setup (optional, every key optional). Only fills what
+      # does not exist on the pi yet, never overwrites a bot (same id or mac) or a secret.
+      #
+      # Values from the old ~/.local/share/python_keyring/keyring_pass.cfg are base64:
+      # decode them with `echo '<value>' | base64 -d`. Its keys are escaped ("_5f" = "_", "_3a" = ":"):
+      #   jwt_5fsecret_5fkey -> jwt_secret_key, login_5fpassword_5fhash -> login_password_hash,
+      #   aa_3abb_3acc_3a... -> password of the bot with mac aa:bb:cc:...
+      #
+      # robutton_import:
+      #   # old ~/db.json: keep the ids, clients address the bots by id
+      #   bots:
+      #     1:
+      #       mac: "aa:bb:cc:dd:ee:01"
+      #       name: "Light"
+      #       # only if a password is set on the bot (SwitchBot app). The plain password, not a
+      #       # hash: the app needs it to authenticate every command to the bot.
+      #       password: "bot-password"
+      #     2: {mac: "aa:bb:cc:dd:ee:02", name: "Blinds"}
+      #   # bcrypt hash of the API login password ($2b$12$...); or set a new one with the playbook prompt
+      #   login_password_hash: "$2b$12$..."
+      #   # keeps the tokens already issued (e.g. in an app on the phone) valid
+      #   jwt_secret_key: "..."

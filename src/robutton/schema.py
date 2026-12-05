@@ -3,8 +3,7 @@ import marshmallow as ma
 
 class BotListSchema(ma.Schema):
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
 
     id = ma.fields.Int(dump_only=True)      # read-only
     mac = ma.fields.String(dump_only=True)  # read-only
@@ -14,13 +13,12 @@ class BotListSchema(ma.Schema):
 class BotSchema(ma.Schema):
 
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
 
     id = ma.fields.Int(dump_only=True) # read-only
     mac = ma.fields.String(dump_only=True)  # read-only
     name = ma.fields.String()
-    password = ma.fields.String(load_only=True) # write-only
+    password = ma.fields.String(load_only=True, validate=ma.validate.Length(min=1, max=64)) # write-only
 
     firmware = ma.fields.Decimal(places=1, dump_only=True, as_string=True) # read-only
     battery = ma.fields.Int(dump_only=True, validate=ma.validate.Range(min=0, max=99)) # read-only
@@ -33,8 +31,7 @@ class BotSchema(ma.Schema):
 
 class TimerSchema(ma.Schema):
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
     
     id = ma.fields.Int(validate=ma.validate.Range(min=0, max=4), dump_only=True) 
     mode = ma.fields.String(dump_only=True, validate=ma.validate.OneOf(choices=["standard", "interval"])) # read-only
@@ -47,8 +44,7 @@ class TimerSchema(ma.Schema):
 
 class PatchTimerSchema(ma.Schema):
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
 
     id = ma.fields.Int(validate=ma.validate.Range(min=0, max=4), required=True)
     action = ma.fields.String(validate=ma.validate.OneOf(choices=["press", "turn_on", "turn_off"]))
@@ -60,15 +56,21 @@ class PatchTimerSchema(ma.Schema):
 
 class ActionSchema(ma.Schema):
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
 
     action = ma.fields.String(load_only=True, validate=ma.validate.OneOf(choices=["press", "turn_on", "turn_off"]), required=True)
 
+class BotPasswordSchema(ma.Schema):
+    class Meta:
+        unknown = ma.EXCLUDE
+
+    new_password = ma.fields.String(required=True, load_only=True, validate=ma.validate.Length(min=1, max=64))
+    # only needed if the stored password is missing or out of date
+    current_password = ma.fields.String(load_only=True, validate=ma.validate.Length(min=1, max=64))
+
 class LoginSchema(ma.Schema):
     class Meta:
-        strict = True
-        ordered = True
+        unknown = ma.EXCLUDE
     
     name = ma.fields.String(required=True)
     password = ma.fields.String(required=True, load_only=True)

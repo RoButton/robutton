@@ -1,0 +1,25 @@
+# ufw defaults already allow: loopback, established connections, ICMP, DHCP replies, mDNS.
+# Inspect / change on the pi: sudo ufw status verbose | sudo ufw allow 8080/tcp
+
+- name: Allow incoming ports (before enabling, so ssh is never blocked)
+  ansible.builtin.command:
+    cmd: /usr/sbin/ufw allow {{ item }}/tcp
+  loop: "{{ firewall_tcp_ports }}"
+  register: ufw_allow
+  changed_when: "'Skipping' not in ufw_allow.stdout"
+
+- name: Deny all other incoming traffic
+  ansible.builtin.command:
+    cmd: /usr/sbin/ufw default deny incoming
+  changed_when: false
+
+- name: Check firewall status
+  ansible.builtin.command:
+    cmd: /usr/sbin/ufw status
+  register: ufw_status
+  changed_when: false
+
+- name: Enable firewall (also on boot)
+  ansible.builtin.command:
+    cmd: /usr/sbin/ufw --force enable
+  when: "'Status: active' not in ufw_status.stdout"

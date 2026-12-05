@@ -1,5 +1,6 @@
-import lookup
 from switchbotpy import Scanner
+
+from robutton import lookup
 
 
 def scan_for_bots(LOG):

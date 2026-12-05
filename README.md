@@ -1,62 +1,51 @@
 # RoButton
 
-A REST API for [Switchbots](https://www.switch-bot.com/) that allows to control actions, settings and timers.
+A REST API for [SwitchBot](https://www.switch-bot.com/) Bots: press, switch, settings and timers over HTTPS.
 
-Among other possibilities, setting up a webserver on a RaspberryPi in combination with an app capable of sending custom HTTP requests (e.g. [HTTP-Shortcuts](https://github.com/Waboodoo/HTTP-Shortcuts) for Android), allows to control SwitchBots by phone outside of the BLE range (without a Hub).
+Running on a Raspberry Pi next to the bots, it lets you control them from anywhere, without a SwitchBot Hub, e.g. from your phone with [HTTP Shortcuts](https://github.com/Waboodoo/HTTP-Shortcuts). Bluetooth (BLE) is handled by [switchbotpy](https://github.com/RoButton/switchbotpy).
 
-The REST API uses the [Switchbot Python API](https://github.com/RoButton/switchbotpy) for BLE communication.
+## API
 
-## Getting Started
+All endpoints are under `/switchbot/api/v1`. Log in with `{"name": "<any client name>", "password": "<login password>"}` to get a bearer token, then send it as `Authorization: Bearer <token>`.
 
-### Prerequisites
+| Method | Endpoint                         | Description                                     |
+|--------|----------------------------------|-------------------------------------------------|
+| POST   | `/login`                         | Get a token                                     |
+| GET    | `/bots`                          | Scan for bots in range (each gets a stable id)  |
+| GET    | `/bot/{id}`                      | Settings (battery, firmware, mode, ...)         |
+| PATCH  | `/bot/{id}`                      | Update settings (name, mode, hold time, ...)    |
+| PUT    | `/bot/{id}/password`             | Set or change the password on the bot           |
+| POST   | `/bot/{id}/actions`              | `press`, `turn_on`, `turn_off`                  |
+| GET    | `/bot/{id}/timers`               | All timers                                      |
+| POST   | `/bot/{id}/timers`               | Add a timer                                     |
+| PATCH  | `/bot/{id}/timers`               | Update several timers                           |
+| PATCH  | `/bot/{id}/timer/{timer_id}`     | Update a timer                                  |
+| DELETE | `/bot/{id}/timer/{timer_id}`     | Delete a timer                                  |
 
-The setup is tested on a RaspberryPi 3 with the Raspbian Buster OS in combination with SwitchBots running firmware 4.4 and 4.5
-
-### Installing
-
-Install pipenv if you don't have it and then install the environment from the `Pipfile` (from the root directory):
-```
-pip install pipenv
-```
-```
-pipenv install
-```
-
-Afterwards, Flask can be started with the following command:
-```
-pipenv run python robutton/main.py
-```
-
-
-### Usage
-
-The REST API uses the Python API to communicate with the SwitchBots.
-
-
-The following endpoints are available:
-
-| Name                                       | Method | Endpoint                                          |
-| ------------------------------------------ |--------| ------------------------------------------------- |
-| Login (use password to receive token)      | POST   | ` /switchbot/api/v1/login`                        |
-| Perform Action (press, turn on, turn off)  | POST   | `/switchbot/api/v1/bot/{bot_id}/actions`          |
-| Find all SwitchBots                        | GET    | `/switchbot/api/v1/bots`                          |
-| Get Settings                               | GET    | `/switchbot/api/v1/bot/{bot_id}`                  |
-| Update Settings                            | PATCH  | `/switchbot/api/v1/bot/{bot_id}`                  |
-| Get all timers                             | GET    | `/switchbot/api/v1/bot/{bot_id}/timers`           |
-| Add a timer                                | POST   | `/switchbot/api/v1/bot/{bot_id}/timers`           |
-| Update multiple timers at once             | PATCH  | `/switchbot/api/v1/bot/{bot_id}/timers` |
-| Update a timer                             | PATCH  | `/switchbot/api/v1/bot/{bot_id}/timer/{timer_id}` |
-| Delete Timer                               | DELETE | `/switchbot/api/v1/bot/{bot_id}/timer/{timer_id}` |
-
-
-To get more details about how to use the REST API, start the Flask app with: `pipenv run python src/main.py` and then use the endpoint `/doc/openapi.json` to obtain a [OPEN API](https://www.openapis.org/) specification.
-
-Additionally, I provide a Postman collection in the `/postman` folder which can be imported to try the API. (Start with the Login request to obtain a bearer token which is used for all other endpoints)
+The full OpenAPI specification is served at `/doc/openapi.json`.
 
 ## Deployment
 
-For the deployment of the Switchbot REST API it is recommended to run the Flask application in combination with Nginx and Gunicorn.
+The [ansible](ansible/) playbook sets up a Raspberry Pi (Raspberry Pi OS) completely: nginx with TLS (self-signed certificate) and login rate limit, gunicorn in a sandboxed systemd service, firewall and automatic updates. The code is deployed from this repository.
 
+```bash
+cd ansible
+cp inventory/example.yml inventory/home.yml   # adjust: hosts, ssh user / key, options (all documented there)
+ansible-playbook -i inventory/home.yml install.yml -K
+```
+
+The playbook asks for the API login password. Real inventories are gitignored.
+
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/) and Linux with bluetooth.
+
+```bash
+uv sync
+uv run robutton-login-password   # set the login password (stored in ./secrets.json)
+uv run python -m robutton        # dev server on http://localhost:5000
+uv run ruff check src
+```
 
 ## Authors
 

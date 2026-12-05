@@ -1,0 +1,93 @@
+- name: Update the apt package list (at most once per hour)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Upgrade apt packages (skip with -e apt_upgrade=false)
+  ansible.builtin.apt:
+    upgrade: safe
+  when: apt_upgrade | bool
+
+- name: Install packages
+  ansible.builtin.apt:
+    name:
+      - nginx
+      - bluez
+      - iw
+      - openssl
+      - rfkill
+      - ufw
+      - git
+      - acl  # needed by ansible to run tasks as the unprivileged service user
+      - debconf-utils  # needed by the ansible debconf module
+      - unattended-upgrades
+    state: present
+
+# Same as answering "yes" in `dpkg-reconfigure unattended-upgrades`: the package itself
+# then writes /etc/apt/apt.conf.d/20auto-upgrades.
+- name: Enable automatic updates (debconf answer)
+  ansible.builtin.debconf:
+    name: unattended-upgrades
+    question: unattended-upgrades/enable_auto_updates
+    vtype: boolean
+    value: "true"
+  register: uu_debconf
+
+- name: Enable automatic updates (apply the answer)
+  ansible.builtin.command:
+    cmd: dpkg-reconfigure -f noninteractive unattended-upgrades
+  when: uu_debconf.changed
+
+# Local override file as recommended in https://wiki.debian.org/UnattendedUpgrades
+# (the default 50unattended-upgrades only covers Debian-Security). Only the extra origin
+# is listed here; apt adds it to the list from 50unattended-upgrades (checked below).
+- name: Also auto-update packages from the Raspberry Pi archive (kernel, firmware, bluez)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+    content: |
+      // managed by ansible (robutton)
+      Unattended-Upgrade::Origins-Pattern {
+        "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";
+      };
+    mode: "0644"
+
+- name: Read the effective apt configuration
+  ansible.builtin.command:
+    cmd: apt-config dump
+  register: apt_config
+  changed_when: false
+
+- name: Check that automatic updates are enabled for Debian-Security and the Raspberry Pi archive
+  ansible.builtin.assert:
+    that:
+      - "'APT::Periodic::Unattended-Upgrade \"1\";' in apt_config.stdout"
+      - "'Debian-Security' in apt_config.stdout"
+      - "'origin=Raspberry Pi Foundation' in apt_config.stdout"
+    fail_msg: >-
+      unattended-upgrades is not configured as expected: check `apt-config dump | grep -A5 Origins-Pattern`
+      and /etc/apt/apt.conf.d/20auto-upgrades on the pi.
+    quiet: true
+
+- name: Disable wifi power saving (NetworkManager, applied when a connection is activated)
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/wifi-powersave-off.conf
+    content: |
+      # managed by ansible (robutton)
+      [connection]
+      wifi.powersave = 2
+    mode: "0644"
+  when: "'wlan0' in ansible_interfaces"
+
+- name: Read the current wifi power saving state
+  ansible.builtin.command:
+    cmd: /usr/sbin/iw dev wlan0 get power_save
+  register: wifi_power_save
+  changed_when: false
+  when: "'wlan0' in ansible_interfaces"
+
+- name: Disable wifi power saving now (without reconnecting)
+  ansible.builtin.command:
+    cmd: /usr/sbin/iw dev wlan0 set power_save off
+  when:
+    - "'wlan0' in ansible_interfaces"
+    - "'Power save: on' in wifi_power_save.stdout"

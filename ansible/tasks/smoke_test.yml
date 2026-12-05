@@ -1,0 +1,47 @@
+- name: Apply pending restarts before testing
+  ansible.builtin.meta: flush_handlers
+
+- name: Bluetooth adapter is powered (by bluetoothd, not forced by ansible)
+  ansible.builtin.command:
+    cmd: /usr/bin/bluetoothctl show
+  register: bt_adapter
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: "'Powered: yes' in bt_adapter.stdout"
+
+# the certificate is never renewed automatically (pinned on clients): delete it on the pi
+# and rerun the playbook to create a new one, then update the clients
+- name: TLS certificate is valid for at least 60 more days
+  ansible.builtin.command:
+    cmd: openssl x509 -checkend {{ 60 * 24 * 3600 }} -noout -in {{ nginx.ssl_certificate }}
+  changed_when: false
+
+- name: Check the robutton service and the API
+  block:
+    - name: API answers through nginx (expect 401 without token)
+      ansible.builtin.uri:
+        url: https://127.0.0.1/switchbot/api/v1/bots
+        validate_certs: false
+        status_code: 401
+      register: smoke
+      retries: 5
+      delay: 3
+      until: smoke.status == 401
+
+    # a crash right after the first request would not show up in the check above
+    - name: Service is still running
+      ansible.builtin.command:
+        cmd: systemctl is-active {{ service_name }}
+      changed_when: false
+
+  rescue:
+    - name: Collect the service log
+      ansible.builtin.command:
+        cmd: journalctl -u {{ service_name }} -b --no-pager -n 30
+      register: service_log
+      changed_when: false
+
+    - name: Fail with the service log (status=31/SYS = blocked by SystemCallFilter, see `journalctl -k | grep 1326`)
+      ansible.builtin.fail:
+        msg: "{{ service_log.stdout_lines }}"
