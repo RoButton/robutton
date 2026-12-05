@@ -44,7 +44,15 @@ Requires [uv](https://docs.astral.sh/uv/) and Linux with bluetooth.
 uv sync
 uv run robutton-login-password   # set the login password (stored in ./secrets.json)
 uv run python -m robutton        # dev server on http://localhost:5000
-uv run ruff check src
+uv run ruff check src tests
+```
+
+End-to-end tests against a deployed pi (login, scan, and with `--bot-id` a real bot, interactive),
+see [tests/conftest.py](tests/conftest.py):
+
+```bash
+scp <pi>:/etc/ssl/certs/pi-switchbot.crt ~/pi.crt
+uv run pytest -v -s --url=https://raspberrypi.local --cert=~/pi.crt --bot-id=1
 ```
 
 ## Authors
