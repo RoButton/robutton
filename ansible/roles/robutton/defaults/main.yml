@@ -1,5 +1,6 @@
-# Defaults for all hosts. Override them in the inventory (see ../example.yml): for all pis under robutton.vars,
-# or per host (both take precedence over this file).
+# Defaults for all hosts. Override them in the inventory (see inventory/example.yml): for all pis under
+# robutton.vars, or per host. Role defaults (not inventory group_vars/all.yml): they have the lowest
+# precedence, group_vars/all.yml would override the group vars set in the inventory file.
 
 # deploy user on the pi (owns the code, runs uv): the ssh user
 user: "{{ ansible_user }}"
@@ -36,7 +37,11 @@ login_rate_burst: 4
 
 # --- application -----------------------------------------------------------------------------
 
-# application code: checkout of git_repo.version (branch, tag or commit) from github
+# where the application code comes from:
+#   git:   checkout of git_repo.version (branch, tag or commit) from github
+#   local: this checkout on the machine running ansible, including uncommitted changes (for testing)
+deploy_source: git
+
 git_repo:
   repo: https://github.com/RoButton/robutton.git
   version: master

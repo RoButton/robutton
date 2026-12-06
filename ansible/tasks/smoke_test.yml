@@ -58,4 +58,5 @@
     msg:
       - "cd {{ playbook_dir | dirname }}"
       - "uv run pytest -v --url=https://{{ ansible_host | default(inventory_hostname) }} --cert=~/.robutton/{{ inventory_hostname }}.crt"
-      - "with a bot (moves it, asks y/n): add -s --bot (lists the bots in range to choose from)"
+      - "with a bot (moves it, asks y/n, lists the bots in range to choose from):"
+      - "uv run pytest -v -s --url=https://{{ ansible_host | default(inventory_hostname) }} --cert=~/.robutton/{{ inventory_hostname }}.crt --bot"

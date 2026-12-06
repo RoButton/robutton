@@ -3,14 +3,17 @@
     robutton-import data.json
     robutton-import - < data.json       # from stdin (ansible: secrets never touch the disk)
 
-Only fills what does not exist yet: never overwrites a bot (same id or mac) or a secret.
+Only fills what does not exist yet: never overwrites a bot or a secret, and fails without importing
+anything if a bot's id or mac is taken by another bot. With "replace_bots": true the list is the
+complete list of bots instead: the stored bots are replaced by it (unless they already match).
 
     {
         "bots": {                          # old db.json: keep the ids, clients address bots by id
             "1": {"mac": "aa:bb:cc:dd:ee:ff", "name": "Licht", "password": "..."}   # password optional
         },
         "login_password_hash": "$2b$...",  # optional, bcrypt (old keyring)
-        "jwt_secret_key": "..."            # optional, keeps already issued tokens valid
+        "jwt_secret_key": "...",           # optional, keeps already issued tokens valid
+        "replace_bots": false              # optional, true: "bots" is the complete list
     }
 """
 import argparse
@@ -24,7 +27,7 @@ from robutton import lookup, secret_store
 from robutton.configmodule import SECRETS_PATH, Config
 
 MAC_RE = re.compile(r'^([0-9A-F]{2}:){5}[0-9A-F]{2}$')
-KNOWN_KEYS = {'bots', 'login_password_hash', 'jwt_secret_key'}
+KNOWN_KEYS = {'bots', 'login_password_hash', 'jwt_secret_key', 'replace_bots'}
 
 
 def fail(message: str):
@@ -56,7 +59,14 @@ def validate(data) -> dict:
     if pw_hash is not None and not re.match(r'^\$2[aby]\$\d\d\$.{53}$', pw_hash):
         fail('login_password_hash is not a bcrypt hash ($2b$12$...)')
 
-    return {'bots': bots, 'login_password_hash': pw_hash, 'jwt_secret_key': data.get('jwt_secret_key') or None}
+    replace_bots = data.get('replace_bots') or False
+    if not isinstance(replace_bots, bool):
+        fail('replace_bots must be true or false')
+    if replace_bots and not bots:
+        fail('replace_bots without bots would delete all bots')
+
+    return {'bots': bots, 'login_password_hash': pw_hash, 'jwt_secret_key': data.get('jwt_secret_key') or None,
+            'replace_bots': replace_bots}
 
 
 def main():
@@ -76,18 +86,38 @@ def main():
 
     imported, skipped = [], []
 
+    if data['replace_bots']:
+        wanted = {bot_id: {'mac': bot['mac'], 'name': bot['name']} for bot_id, bot in data['bots'].items()}
+        stored = {d.doc_id: dict(d) for d in lookup.db.all()}
+        if stored == wanted:
+            skipped.append('bots: match the list')
+        else:
+            removed = [f'bot {i} ({b["name"]}, {b["mac"]})' for i, b in sorted(stored.items()) if wanted.get(i) != b]
+            lookup.db.truncate()
+            for bot_id, bot in sorted(wanted.items()):
+                lookup.db.insert(Document(bot, doc_id=bot_id))
+            imported.append(f'bots replaced by the list (removed or changed: {", ".join(removed) or "none"})')
+
+    # a bot whose id or mac is already taken by another bot: imports nothing, the conflict must be
+    # resolved by hand (e.g. a bot found by a scan before the import got the id)
+    conflicts = []
     for bot_id, bot in sorted(data['bots'].items()):
-        label = f'bot {bot_id} ({bot["name"]})'
+        label = f'bot {bot_id} ({bot["name"]}, {bot["mac"]})'
         existing = lookup.find_device_by_mac(bot['mac'])
         if existing is None and lookup.db.contains(doc_id=bot_id):
-            skipped.append(f'{label}: id {bot_id} is used by another bot')
-            continue
-        if existing is None:
+            other = lookup.find_device_by_id(bot_id)
+            conflicts.append(f'{label}: id {bot_id} is used by another bot ({other["name"]}, {other["mac"]})')
+        elif existing is not None and existing['id'] != bot_id:
+            conflicts.append(f'{label}: the mac is stored as bot {existing["id"]}')
+    if conflicts:
+        fail('conflicts with the bots on the pi, nothing imported:\n  ' + '\n  '.join(conflicts) + '\n'
+             f'resolve them in {Config.DB_PATH} (service stopped), or set replace_bots, then run again')
+
+    for bot_id, bot in sorted(data['bots'].items()):
+        label = f'bot {bot_id} ({bot["name"]})'
+        if lookup.find_device_by_mac(bot['mac']) is None:
             lookup.db.insert(Document({'mac': bot['mac'], 'name': bot['name']}, doc_id=bot_id))
             imported.append(label)
-        elif existing['id'] != bot_id:
-            skipped.append(f'{label}: mac already stored as bot {existing["id"]}')
-            continue
         else:
             skipped.append(f'{label}: exists')
 

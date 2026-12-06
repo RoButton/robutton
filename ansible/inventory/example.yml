@@ -1,5 +1,5 @@
 # Example inventory. Copy it to e.g. inventory/home.yml and adjust: real inventories are gitignored
-# (they contain host names, ips and possibly secrets to import). Defaults: group_vars/all.yml
+# (they contain host names, ips and possibly secrets to import). Defaults: ../roles/robutton/defaults/main.yml
 #
 #   ansible-playbook -i inventory/home.yml install.yml -K                              # all pis
 #   ansible-playbook -i inventory/home.yml install.yml -K --limit raspberrypi.local    # one pi
@@ -10,6 +10,9 @@ robutton:
     ansible_ssh_private_key_file: ~/.ssh/id_ed25519
     # check the ssh host key under the inventory name, also when connecting via ansible_host (ip)
     ansible_ssh_extra_args: "-o HostKeyAlias={{ inventory_hostname }}"
+
+    # deploy this checkout instead of github (incl. uncommitted changes), e.g. for testing a branch:
+    # deploy_source: local
 
   hosts:
 
@@ -22,7 +25,9 @@ robutton:
       # nginx_https_redirect: https://robutton.example.org:8443
 
       # Import bots and secrets from an old setup (optional, every key optional). Only fills what
-      # does not exist on the pi yet, never overwrites a bot (same id or mac) or a secret.
+      # does not exist on the pi yet, never overwrites a bot or a secret. Fails (imports nothing) if a
+      # bot's id or mac is already taken by another bot, e.g. one a scan stored before the import.
+      # With replace_bots: true, the bots below are the complete list instead (see there).
       #
       # Values from the old ~/.local/share/python_keyring/keyring_pass.cfg are base64:
       # decode them with `echo '<value>' | base64 -d`. Its keys are escaped ("_5f" = "_", "_3a" = ":"):
@@ -30,6 +35,9 @@ robutton:
       #   aa_3abb_3acc_3a... -> password of the bot with mac aa:bb:cc:...
       #
       # robutton_import:
+      #   # true: the bots below are the complete list: on every run, bots on the pi that are not
+      #   # listed (e.g. found by a scan) are removed and names changed via the api are reset
+      #   replace_bots: false
       #   # old ~/db.json: keep the ids, clients address the bots by id
       #   bots:
       #     1:
