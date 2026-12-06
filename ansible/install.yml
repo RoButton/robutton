@@ -1,0 +1,75 @@
+# Installs / updates robutton on a Raspberry Pi.
+#
+#   cd ansible
+#   ansible-playbook -i inventory/<name>.yml install.yml -K    # inventory: your copy of inventory/example.yml
+#
+#
+# Layout on the pi:
+#   /opt/robutton/{src,venv}       code + venv, owned by the deploy user, read-only for the service
+#   /var/lib/robutton              db.json + secrets.json, owned by the service user (mode 0700)
+#   /run/robutton/gunicorn.sock    socket, accessible for the service group (incl. www-data)
+#   robutton.service               sandboxed systemd unit, logs: journalctl -u robutton
+
+- name: Setup robutton
+  hosts: robutton
+  # tasks run as root, except code + venv (owned by the deploy user, become: false below)
+  become: true
+  # only provides the defaults (roles/robutton/defaults/main.yml), the tasks are below
+  roles:
+    - robutton
+
+  vars_prompt:
+    - name: robutton_api_password
+      prompt: "Robutton API login password (leave empty to keep the existing one)"
+      private: true
+
+  handlers:
+    - name: Restart robutton
+      ansible.builtin.systemd_service:
+        name: "{{ service_name }}"
+        state: restarted
+        daemon_reload: true
+
+    # graceful: applies config / certificate changes without dropping open connections
+    - name: Reload nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        state: reloaded
+
+    - name: Restart bluetooth
+      ansible.builtin.systemd_service:
+        name: bluetooth
+        state: restarted
+
+  tasks:
+    - name: System packages and automatic updates
+      ansible.builtin.import_tasks: tasks/system.yml
+
+    - name: Bluetooth
+      ansible.builtin.import_tasks: tasks/bluetooth.yml
+
+    - name: Service user and directories
+      ansible.builtin.import_tasks: tasks/user.yml
+
+    - name: Application code
+      ansible.builtin.import_tasks: tasks/source.yml
+      become: false
+
+    - name: Python environment
+      ansible.builtin.import_tasks: tasks/python.yml
+      become: false
+
+    - name: Application data and login password
+      ansible.builtin.import_tasks: tasks/config.yml
+
+    - name: TLS certificate and nginx
+      ansible.builtin.import_tasks: tasks/nginx.yml
+
+    - name: Systemd service
+      ansible.builtin.import_tasks: tasks/service.yml
+
+    - name: Firewall
+      ansible.builtin.import_tasks: tasks/firewall.yml
+
+    - name: Smoke test
+      ansible.builtin.import_tasks: tasks/smoke_test.yml

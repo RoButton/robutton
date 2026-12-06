@@ -1,0 +1,71 @@
+[Unit]
+Description=robutton REST API (gunicorn, robutton.app)
+After=network.target bluetooth.service
+
+[Service]
+User={{ service_user }}
+Group={{ service_user }}
+WorkingDirectory={{ data_dir }}
+{% for key, value in app_env.items() %}
+Environment="{{ key }}={{ value }}"
+{% endfor %}
+
+# single worker: BLE access and the tinydb file are not safe for concurrent processes
+# logs go to journald: journalctl -u {{ service_name }}
+# umask 007: socket is only accessible for the service group (nginx's www-data is a member)
+ExecStart={{ app_venv_dir }}/bin/gunicorn --bind=unix:{{ gunicorn_socket }} --umask 0o007 --workers=1 robutton.app:app --timeout 80 --error-logfile - --log-level {{ gunicorn_log_level }}
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=on-failure
+
+RuntimeDirectory={{ service_name }}
+RuntimeDirectoryMode=0750
+StateDirectory={{ service_name }}
+StateDirectoryMode=0700
+
+# No capabilities: switchbotpy does all BLE through bluetoothd (D-Bus over a unix socket, via bleak),
+# which needs no privileges. (The old setup gave hcitool CAP_NET_RAW.)
+CapabilityBoundingSet=
+
+# Sandboxing: systemd allows everything by default, every line opts into one restriction.
+# Check the result with: systemd-analyze security {{ service_name }}
+# If BLE breaks, journalctl -u {{ service_name }} usually names the blocked syscall / socket family.
+
+# no way to gain privileges (sudo, setuid binaries)
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+
+# filesystem: read-only except StateDirectory / RuntimeDirectory, no /home, private /tmp,
+# minimal /dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RemoveIPC=yes
+
+# other processes and the kernel are off limits
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+# system calls: what a normal service needs, minus privileged / resource changing ones
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# ...but gunicorn chown()s its socket to its own user at startup (gunicorn/sock.py).
+# Harmless: without CAP_CHOWN a process can only "change" ownership to itself.
+SystemCallFilter=@chown
+
+# sockets: only unix sockets (gunicorn socket for nginx, D-Bus to bluetoothd); no network or
+# bluetooth sockets at all, the app makes no outgoing connections and bluetoothd does the BLE part
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

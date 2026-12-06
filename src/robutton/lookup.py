@@ -1,8 +1,8 @@
-from tinydb import TinyDB, Query
-from configmodule import Config
+from tinydb import Query, TinyDB
 
+from robutton.configmodule import Config
 
-db = TinyDB(Config.DB_PATH, default_table='bots')
+db = TinyDB(Config.DB_PATH).table('bots')
 
 def find_device_by_id(bot_id):
     d = db.get(doc_id=bot_id)

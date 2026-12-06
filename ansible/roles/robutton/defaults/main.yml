@@ -1,0 +1,84 @@
+# Defaults for all hosts. Override them in the inventory (see inventory/example.yml): for all pis under
+# robutton.vars, or per host. Role defaults (not inventory group_vars/all.yml): they have the lowest
+# precedence, group_vars/all.yml would override the group vars set in the inventory file.
+
+# deploy user on the pi (owns the code, runs uv): the ssh user
+user: "{{ ansible_user }}"
+group: "{{ user }}"
+
+# can skip apt package updates during run with: ansible-playbook ... -e apt_upgrade=false
+apt_upgrade: true
+
+# --- network / tls ---------------------------------------------------------------------------
+
+# additional public names the pi is reachable under
+public_server_names: []
+server_names: "{{ [inventory_hostname] + public_server_names }}"
+
+nginx_server_name: "{{ server_names | join(' ') }}"
+# http -> https redirect target; override if the public https port differs (e.g. port forwarding)
+nginx_https_redirect: "https://$host"
+
+# self-signed certificate (tasks/nginx.yml)
+ssl_config:
+  common_name: "{{ (public_server_names + [inventory_hostname]) | first }}"
+  dns_names: "{{ server_names }}"
+  ip_addresses:
+    - "{{ ansible_default_ipv4.address }}"
+
+nginx:
+  site: robutton
+  ssl_certificate: /etc/ssl/certs/pi-switchbot.crt
+  ssl_certificate_key: /etc/ssl/private/pi-switchbot.key
+
+# login attempts per client ip (nginx limit_req): on average 1 per 12s, the first 5 at once
+login_rate_limit: 5r/m
+login_rate_burst: 4
+
+# --- application -----------------------------------------------------------------------------
+
+# where the application code comes from:
+#   git:   checkout of git_repo.version (branch, tag or commit) from github
+#   local: this checkout on the machine running ansible, including uncommitted changes (for testing)
+deploy_source: git
+
+git_repo:
+  repo: https://github.com/RoButton/robutton.git
+  version: master
+
+# dedicated system user the web app runs as (no shell, no sudo)
+service_user: robutton
+service_name: robutton
+
+# code + venv: owned by the deploy user, read-only for the service user
+app_dir: /opt/robutton
+app_src_dir: "{{ app_dir }}/src"
+app_venv_dir: "{{ app_dir }}/venv"
+app_python_dir: "{{ app_dir }}/python"  # only used if the system python is too old
+
+# state (db + secrets): owned by the service user only (systemd StateDirectory)
+data_dir: "/var/lib/{{ service_name }}"
+gunicorn_socket: "/run/{{ service_name }}/gunicorn.sock"
+gunicorn_log_level: info
+
+# environment shared by the service and the playbook tasks that touch the secrets
+app_env:
+  SWITCHBOT_DB_PATH: "{{ data_dir }}/db.json"
+  SWITCHBOT_SECRETS_PATH: "{{ data_dir }}/secrets.json"  # jwt secret, login password hash, bot passwords
+  SWITCHBOT_JWT_TOKEN_EXPIRE_HOURS: "{{ switchbot_jwt_token_expire_hours }}"
+
+switchbot_jwt_token_expire_hours: 8760
+
+uv_version: "0.13.9"
+uv_dir: "/home/{{ user }}/.local/share/uv-bin"
+uv: "{{ uv_dir }}/uv"
+uv_targets:
+  aarch64: aarch64-unknown-linux-gnu
+  armv7l: armv7-unknown-linux-gnueabihf
+# from https://github.com/astral-sh/uv/releases/download/<version>/<file>.sha256
+uv_checksums:
+  aarch64: 0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d
+  armv7l: 8bd2ce216e6d3fe825ec0fde4532dea708964e8c419844d2ed8e9e7901a7a11e
+
+# incoming tcp ports allowed by the ufw firewall
+firewall_tcp_ports: [22, 80, 443]

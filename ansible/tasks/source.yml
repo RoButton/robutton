@@ -1,0 +1,88 @@
+# Application code, from github (deploy_source: git) or from this checkout (deploy_source: local).
+# Runs as the deploy user (become: false in install.yml).
+
+- name: Check deploy_source
+  ansible.builtin.assert:
+    that: deploy_source in ['git', 'local']
+    fail_msg: "deploy_source must be 'git' or 'local', got '{{ deploy_source }}'"
+    quiet: true
+
+- name: From github
+  when: deploy_source == 'git'
+  block:
+    - name: Check if the source directory is a git checkout (not one deployed with deploy_source=local)
+      ansible.builtin.stat:
+        path: "{{ app_src_dir }}/.git"
+      register: src_git
+
+    - name: Remove non-git source directory
+      ansible.builtin.file:
+        path: "{{ app_src_dir }}"
+        state: absent
+      when: not src_git.stat.exists
+
+    - name: Checkout {{ git_repo.repo }} @ {{ git_repo.version }}
+      ansible.builtin.git:
+        repo: "{{ git_repo.repo }}"
+        dest: "{{ app_src_dir }}"
+        version: "{{ git_repo.version }}"
+        depth: 1
+        force: true  # discard local modifications on the pi
+      notify: Restart robutton
+
+- name: From this checkout (including uncommitted changes)
+  when: deploy_source == 'local'
+  block:
+    - name: Read the version of this checkout
+      ansible.builtin.command:
+        cmd: git -C {{ playbook_dir | dirname }} describe --always --dirty
+      delegate_to: localhost
+      run_once: true
+      register: local_version
+      changed_when: false
+
+    - name: Show what is deployed
+      ansible.builtin.debug:
+        msg: "deploying {{ playbook_dir | dirname }} @ {{ local_version.stdout }} (-dirty: with uncommitted changes)"
+      run_once: true
+
+    - name: Create a temporary archive on this machine
+      ansible.builtin.tempfile:
+        suffix: .robutton.tar.gz
+      delegate_to: localhost
+      run_once: true
+      register: local_archive
+
+    - name: Package this checkout (only what the pi needs)
+      ansible.builtin.command:
+        argv: [tar, czf, "{{ local_archive.path }}", --exclude=__pycache__, -C, "{{ playbook_dir | dirname }}",
+               pyproject.toml, uv.lock, README.md, LICENSE, src]
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+
+    - name: Remove the previous source directory
+      ansible.builtin.file:
+        path: "{{ app_src_dir }}"
+        state: absent
+
+    - name: Create the source directory
+      ansible.builtin.file:
+        path: "{{ app_src_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Unpack the archive on the pi
+      ansible.builtin.unarchive:
+        src: "{{ local_archive.path }}"
+        dest: "{{ app_src_dir }}"
+      notify: Restart robutton
+
+  always:
+    - name: Remove the temporary archive
+      ansible.builtin.file:
+        path: "{{ local_archive.path }}"
+        state: absent
+      delegate_to: localhost
+      run_once: true
+      when: local_archive.path is defined

@@ -1,0 +1,15 @@
+
+# Raspberry Pi OS images ship with bluetooth soft-blocked (saved state in /var/lib/systemd/rfkill/).
+# After unblocking, systemd-rfkill persists the new state, so this only changes something once.
+# bluetoothd (AutoEnable=true by default) then powers the adapter; checked in smoke_test.yml.
+- name: Check if bluetooth is blocked by rfkill
+  ansible.builtin.command:
+    cmd: /usr/sbin/rfkill list bluetooth
+  register: rfkill_bt
+  changed_when: false
+
+- name: Unblock bluetooth
+  ansible.builtin.command:
+    cmd: /usr/sbin/rfkill unblock bluetooth
+  when: "'Soft blocked: yes' in rfkill_bt.stdout"
+  notify: Restart bluetooth

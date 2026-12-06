@@ -1,3 +1,6 @@
+scripts/
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -103,6 +106,8 @@ celerybeat.pid
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -127,3 +132,12 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# real ansible inventories (hosts, ips, old bot / login secrets to import): private,
+# only the example is part of the repo
+ansible/inventory/*.yml
+!ansible/inventory/example.yml
+
+# runtime state (local dev)
+secrets.json
+.secrets-*
