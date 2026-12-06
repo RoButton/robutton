@@ -30,7 +30,7 @@ def test_scan(api: Any) -> None:
     assert all({"id", "mac", "name"} <= set(b) for b in bots)
 
 
-# --- bot (with --bot-id): moves the bot, asks for confirmation ------------------------------
+# --- bot (with --bot): moves the bot, asks for confirmation ---------------------------------
 
 def test_scan_finds_bot(api: Any, bot: int) -> None:
     assert bot in [b["id"] for b in api("GET", "/bots")]

@@ -2,14 +2,14 @@
 
 Skipped unless a pi is given:
 
-    scp <pi>:/etc/ssl/certs/pi-switchbot.crt ~/pi.crt    # the pi's certificate, pinned (keep it outside the repo)
-    uv run pytest -v --url=https://raspberrypi.local --cert=~/pi.crt                        # login, auth, scan
-    uv run pytest -v -s --url=https://raspberrypi.local --cert=~/pi.crt --bot-id=1           # + a real bot
+    uv run pytest -v --url=https://raspberrypi.local --cert=~/.robutton/raspberrypi.local.crt              # login, auth, scan
+    uv run pytest -v -s --url=https://raspberrypi.local --cert=~/.robutton/raspberrypi.local.crt --bot    # + a real bot
 
 Write the options with "=": pytest reads them only after loading this file, before that it would
 take a path given as "--cert ~/pi.crt" for a test path (and not find this file).
 
-With --bot-id the bot tests run too: they move the bot and ask you to confirm what it did (y/n,
+With --bot the bot tests run too: --bot alone lists the bots in range to choose from, or give one
+directly with --bot=<mac> or --bot=<id>. They move the bot and ask you to confirm what it did (y/n,
 needs -s). The bot's name, mode, hold time and timers are restored after the run. The password
 test only runs with --bot-password (the bot's password as stored on the pi): it changes it and back.
 """
@@ -31,14 +31,15 @@ BASE = "/switchbot/api/v1"
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("robutton e2e tests (against a deployed pi)")
     group.addoption("--url", help="base url of the pi, e.g. https://raspberrypi.local (enables the tests)")
-    group.addoption("--cert", help="the pi's certificate (pinned): scp <pi>:/etc/ssl/certs/pi-switchbot.crt .")
+    group.addoption("--cert", help="the pi's certificate (pinned), copied by the playbook to ~/.robutton/<pi>.crt")
     group.addoption("--login-password", help="api login password (asked for if not given)")
-    group.addoption("--bot-id", type=int, help="id of a bot to test (enables the bot tests, ids: GET /bots)")
+    group.addoption("--bot", nargs="?", const="", metavar="MAC|ID",
+                    help="enables the bot tests: the bot's mac or id, or --bot alone to choose from the bots in range")
     group.addoption("--bot-password", help="the bot's password as stored on the pi (enables the password test)")
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    if config.getoption("--bot-id") is not None and config.getoption("capture") != "no":
+    if config.getoption("--bot") is not None and config.getoption("capture") != "no":
         raise pytest.UsageError("the bot tests ask for confirmations: run pytest with -s")
 
 
@@ -82,7 +83,7 @@ class Api:
 def url(pytestconfig: pytest.Config) -> str:
     value: str | None = pytestconfig.getoption("--url")
     if not value:
-        pytest.skip("e2e test: pass --url https://<pi> --cert <pi.crt> to run")
+        pytest.skip("e2e test: pass --url=https://<pi> --cert=~/.robutton/<pi>.crt to run")
     return value
 
 
@@ -91,7 +92,7 @@ def anonymous(pytestconfig: pytest.Config, url: str) -> Api:
     """client without a token"""
     cert: str | None = pytestconfig.getoption("--cert")
     if not cert:
-        raise pytest.UsageError("--cert is required: scp <pi>:/etc/ssl/certs/pi-switchbot.crt pi.crt")
+        raise pytest.UsageError("--cert is required: --cert=~/.robutton/<pi>.crt (copied by the playbook)")
     return Api(url, cert)
 
 
@@ -109,9 +110,10 @@ def api(pytestconfig: pytest.Config, url: str, anonymous: Api) -> Api:
 @pytest.fixture(scope="session")
 def bot(pytestconfig: pytest.Config, api: Api) -> Iterator[int]:
     """id of the bot under test; its name, mode, hold time and timers are restored after the run"""
-    bot_id: int | None = pytestconfig.getoption("--bot-id")
-    if bot_id is None:
-        pytest.skip("bot test: pass --bot-id <id> (and -s) to run, ids: GET /bots")
+    choice: str | None = pytestconfig.getoption("--bot")
+    if choice is None:
+        pytest.skip("bot test: pass --bot (choose from the bots in range), --bot=<mac> or --bot=<id>, and -s")
+    bot_id = _select_bot(api("GET", "/bots"), choice)
     settings = api("GET", f"/bot/{bot_id}")
     timers = api("GET", f"/bot/{bot_id}/timers")
     print(f"\nbot {bot_id} before the tests: {settings}, timers: {timers}")
@@ -125,6 +127,32 @@ def bot(pytestconfig: pytest.Config, api: Api) -> Iterator[int]:
     for timer in timers:
         api("POST", f"/bot/{bot_id}/timers", {k: timer[k] for k in ("action", "enabled", "weekdays", "hour", "min")},
             expect=201)
+
+
+def _select_bot(bots: list[dict[str, Any]], choice: str) -> int:
+    """the id of the bot given by mac or id, or asked for from the list of bots in range"""
+    if choice.isdigit():
+        return int(choice)
+    if choice:
+        mac = choice.strip().upper()
+        found = [b["id"] for b in bots if b["mac"] == mac]
+        if not found:
+            pytest.fail(f"bot {mac} is not in range: {bots}", pytrace=False)
+        return int(found[0])
+
+    if not bots:
+        pytest.fail("no bots in range", pytrace=False)
+    bots = sorted(bots, key=lambda b: b["id"])
+    print("\n\n  bots in range:")
+    for b in bots:
+        print(f"    {b['id']:>3}  {b['name']:<20} {b['mac']}")
+    ids = {str(b["id"]) for b in bots}
+    answer = None
+    while answer not in ids | {""}:
+        answer = input("\n  >>> id of the bot to test (enter: skip the bot tests) ").strip()
+    if not answer:
+        pytest.skip("no bot chosen")
+    return int(answer)
 
 
 @pytest.fixture(scope="session")

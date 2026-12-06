@@ -47,12 +47,12 @@ uv run python -m robutton        # dev server on http://localhost:5000
 uv run ruff check src tests
 ```
 
-End-to-end tests against a deployed pi (login, scan, and with `--bot-id` a real bot, interactive),
+End-to-end tests against a deployed pi (login, scan, and with `--bot` a real bot, interactive),
 see [tests/conftest.py](tests/conftest.py):
 
 ```bash
-scp <pi>:/etc/ssl/certs/pi-switchbot.crt ~/pi.crt
-uv run pytest -v -s --url=https://raspberrypi.local --cert=~/pi.crt --bot-id=1
+uv run pytest -v --url=https://raspberrypi.local --cert=~/.robutton/raspberrypi.local.crt
+uv run pytest -v -s --url=https://raspberrypi.local --cert=~/.robutton/raspberrypi.local.crt --bot   # lists the bots in range to choose from
 ```
 
 ## Authors

@@ -62,16 +62,18 @@ def connect(bot_id: int):
     # create bot
     bot = Bot(bot_id=device['id'], mac=device['mac'], name=device['name'])
 
+    # bots without a password work without one; if the bot has one but none is stored,
+    # the bot refuses the command (device_encrypted, see handle_switchbot_error)
     pw = secret_store.get_bot_password(device['mac'])
-    if not pw:
-        abort(403, message="missing bot password")
-
-    bot.encrypted(pw)
+    if pw:
+        bot.encrypted(pw)
     return bot
 
 def handle_switchbot_error(error: SwitchbotError):
     if error.switchbot_action_status == ActionStatus.wrong_password:
-        abort(403, message="wrong or missing bot password")
+        abort(403, message="wrong bot password stored: update it with PATCH /bot/<id> {\"password\": ...}")
+    elif error.switchbot_action_status == ActionStatus.device_encrypted:
+        abort(403, message="the bot has a password: store it with PATCH /bot/<id> {\"password\": ...}")
     else:
         abort(503, message=str(error) + ": please retry")
 

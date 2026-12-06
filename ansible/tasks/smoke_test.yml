@@ -45,3 +45,17 @@
     - name: Fail with the service log (status=31/SYS = blocked by SystemCallFilter, see `journalctl -k | grep 1326`)
       ansible.builtin.fail:
         msg: "{{ service_log.stdout_lines }}"
+
+# end-to-end tests from this machine (interactive, so not run by ansible): tests/conftest.py
+- name: Copy the certificate to this machine (pinned by the e2e tests)
+  ansible.builtin.fetch:
+    src: "{{ nginx.ssl_certificate }}"
+    dest: "{{ lookup('env', 'HOME') }}/.robutton/{{ inventory_hostname }}.crt"
+    flat: true
+
+- name: How to run the end-to-end tests
+  ansible.builtin.debug:
+    msg:
+      - "cd {{ playbook_dir | dirname }}"
+      - "uv run pytest -v --url=https://{{ ansible_host | default(inventory_hostname) }} --cert=~/.robutton/{{ inventory_hostname }}.crt"
+      - "with a bot (moves it, asks y/n): add -s --bot (lists the bots in range to choose from)"
